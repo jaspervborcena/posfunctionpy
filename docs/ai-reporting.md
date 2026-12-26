@@ -136,17 +136,37 @@ without confirming that it represents the sale date.
 
 ## Configuration
 
-AI reporting is disabled unless `AI_REPORTING_ENABLED=true`. Configure these
-Firebase Functions environment variables in the project's untracked
-`functions/.env.<project-id>` file (do not commit it) or the project's managed
-environment:
+Configure these Firebase Secret Manager values separately in each Firebase
+project. The `ai_query` function is explicitly bound to all four secrets; they
+are read by the function at runtime:
+
+| Secret | Purpose |
+| --- | --- |
+| `AI_LLM_API_KEY` | Provider API credential |
+| `AI_LLM_BASE_URL` | HTTPS provider API base URL ending at its API version |
+| `AI_LLM_MODEL` | Structured-output capable model ID |
+| `AI_REPORTING_ENABLED` | Set to `true` to enable reporting; otherwise requests are disabled |
+
+Set each secret with the Firebase CLI, repeating the commands for both the
+development and production project IDs. The CLI prompts for each value:
+
+```powershell
+firebase functions:secrets:set AI_LLM_API_KEY --project <project-id>
+firebase functions:secrets:set AI_LLM_BASE_URL --project <project-id>
+firebase functions:secrets:set AI_LLM_MODEL --project <project-id>
+firebase functions:secrets:set AI_REPORTING_ENABLED --project <project-id>
+```
+
+Do not put these values in source control or paste secrets into logs or chat.
+Reporting is disabled unless the `AI_REPORTING_ENABLED` secret value is `true`.
+
+Configure the remaining Firebase Functions environment variables in the
+project's untracked `functions/.env.<project-id>` file (do not commit it) or
+the project's managed environment:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AI_REPORTING_ENABLED` | `false` | Feature gate |
 | `AI_LLM_PROVIDER` | `openai_compatible` | Provider adapter |
-| `AI_LLM_BASE_URL` | unset | HTTPS base URL ending at the provider's API version, e.g. `/v1` |
-| `AI_LLM_MODEL` | unset | Structured-output capable model name |
 | `AI_LLM_TIMEOUT_SECONDS` | `20` | Provider request timeout |
 | `AI_MAX_REQUEST_LENGTH` | `1000` | Maximum question length |
 | `AI_MAX_RESULT_ROWS` | `100` | Maximum returned rows |
@@ -155,13 +175,6 @@ environment:
 | `AI_MAX_BYTES_BILLED` | `1000000000` | Maximum BigQuery bytes billed per query |
 | `AI_MAX_CONCURRENT_REQUESTS` | `4` | In-flight limit per function instance |
 | `AI_MAX_REQUESTS_PER_MINUTE` | `10` | Request limit per authenticated user per instance |
-
-Store the provider key as a Firebase Secret; do not add it to an environment
-file or source control:
-
-```powershell
-firebase functions:secrets:set AI_LLM_API_KEY --project <project-id>
-```
 
 The initial adapter expects an OpenAI-compatible chat-completions endpoint with
 strict JSON Schema response-format support. The configured URL must use HTTPS

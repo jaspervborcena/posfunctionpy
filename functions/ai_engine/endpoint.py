@@ -25,6 +25,9 @@ from auth_middleware import require_auth
 
 logger = logging.getLogger(__name__)
 AI_LLM_API_KEY = params.SecretParam("AI_LLM_API_KEY")
+AI_LLM_BASE_URL = params.SecretParam("AI_LLM_BASE_URL")
+AI_LLM_MODEL = params.SecretParam("AI_LLM_MODEL")
+AI_REPORTING_ENABLED = params.SecretParam("AI_REPORTING_ENABLED")
 _semaphore_lock = threading.Lock()
 _request_semaphore: threading.BoundedSemaphore | None = None
 _request_semaphore_limit: int | None = None
@@ -115,7 +118,12 @@ def _error_response(error: Exception, origin: str | None) -> https_fn.Response:
 @https_fn.on_request(
     region="asia-east1",
     timeout_sec=90,
-    secrets=[AI_LLM_API_KEY],
+    secrets=[
+        AI_LLM_API_KEY,
+        AI_LLM_BASE_URL,
+        AI_LLM_MODEL,
+        AI_REPORTING_ENABLED,
+    ],
 )
 @require_auth(log_identity=False, expose_auth_error=False)
 def ai_query(req: https_fn.Request) -> https_fn.Response:
@@ -130,7 +138,16 @@ def ai_query(req: https_fn.Request) -> https_fn.Response:
         )
 
     try:
-        settings = get_settings()
+        try:
+            settings = get_settings(
+                enabled_secret=AI_REPORTING_ENABLED.value,
+                provider_base_url_secret=AI_LLM_BASE_URL.value,
+                model_secret=AI_LLM_MODEL.value,
+            )
+        except ValueError as error:
+            raise ConfigurationError(
+                "AI reporting runtime secrets are not configured."
+            ) from error
         if not settings.enabled:
             return _response(
                 {"success": False, "error": "AI reporting is disabled."},

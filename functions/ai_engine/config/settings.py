@@ -17,8 +17,12 @@ def _integer_setting(name: str, default: int, minimum: int = 1) -> int:
     return parsed
 
 
-def _boolean_setting(name: str, default: bool) -> bool:
-    value = os.environ.get(name)
+def _boolean_setting(
+    name: str,
+    default: bool,
+    secret_value: str | None = None,
+) -> bool:
+    value = secret_value if secret_value is not None else os.environ.get(name)
     if value is None:
         return default
     normalized = value.strip().lower()
@@ -45,12 +49,29 @@ class AIReportingSettings:
     max_requests_per_minute: int
 
 
-def get_settings() -> AIReportingSettings:
+def get_settings(
+    *,
+    enabled_secret: str | None = None,
+    provider_base_url_secret: str | None = None,
+    model_secret: str | None = None,
+) -> AIReportingSettings:
+    provider_base_url = (
+        os.environ.get("AI_LLM_BASE_URL", "")
+        if provider_base_url_secret is None
+        else provider_base_url_secret
+    )
+    model = (
+        os.environ.get("AI_LLM_MODEL", "") if model_secret is None else model_secret
+    )
     return AIReportingSettings(
-        enabled=_boolean_setting("AI_REPORTING_ENABLED", False),
+        enabled=_boolean_setting(
+            "AI_REPORTING_ENABLED",
+            False,
+            enabled_secret,
+        ),
         provider=os.environ.get("AI_LLM_PROVIDER", "openai_compatible").strip(),
-        provider_base_url=os.environ.get("AI_LLM_BASE_URL", "").strip(),
-        model=os.environ.get("AI_LLM_MODEL", "").strip(),
+        provider_base_url=provider_base_url.strip(),
+        model=model.strip(),
         request_timeout_seconds=_integer_setting("AI_LLM_TIMEOUT_SECONDS", 20),
         max_request_length=_integer_setting("AI_MAX_REQUEST_LENGTH", 1000),
         max_result_rows=_integer_setting("AI_MAX_RESULT_ROWS", 100, minimum=1),
