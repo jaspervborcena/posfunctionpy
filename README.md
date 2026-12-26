@@ -24,6 +24,11 @@ Deployed endpoints:
 - Payments
 	- paymongo_create_test_qrph (asia-east1): creates or reuses a PayMongo test-mode QR Ph payment for an order
 	- paymongo_get_test_qrph_status (asia-east1): checks the current test Payment Intent status
+- AI reporting
+	- ai_query (asia-east1): authenticated, structured natural-language reports backed by BigQuery
+
+See [AI reporting architecture and setup](docs/ai-reporting.md) for authorization,
+supported metrics, configuration, and deployment requirements.
 
 ### Lalamove delivery quotes
 
