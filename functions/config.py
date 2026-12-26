@@ -108,15 +108,6 @@ def _log_environment():
         except Exception:
             pass
 
-        # Diagnostic: attempt to discover ADC project and print it
-        try:
-            import google.auth
-            creds_info = google.auth.default()
-            # google.auth.default() returns (credentials, project_id)
-            adc_proj = creds_info[1] if isinstance(creds_info, tuple) and len(creds_info) > 1 else None
-            print(f"DEBUG ADC: google.auth.default() project_id={adc_proj}")
-        except Exception as e:
-            print(f"DEBUG ADC: google.auth.default() failed: {e}")
         _logged = True
 
 # BigQuery Table Names - dynamically constructed
