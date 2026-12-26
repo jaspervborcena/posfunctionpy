@@ -3,7 +3,7 @@ from firebase_admin import auth, firestore
 import json
 from functools import wraps
 
-def verify_user_auth(req):
+def verify_user_auth(req, log_identity=True):
     """
     Verify Firebase ID token and validate user in Firestore users collection
     
@@ -26,7 +26,8 @@ def verify_user_auth(req):
         uid = decoded_token['uid']
         email = decoded_token.get('email')
         
-        print(f"🔐 Token verified for UID: {uid}, Email: {email}")
+        if log_identity:
+            print(f"🔐 Token verified for UID: {uid}, Email: {email}")
         
         # Check user in Firestore users collection
         db = firestore.client()
@@ -38,34 +39,41 @@ def verify_user_auth(req):
             if user_snapshot.exists:
                 user_data = user_snapshot.to_dict()
                 user_data['doc_id'] = user_snapshot.id
-                print(f"✅ User document found by doc ID for UID: {uid} (doc: {user_snapshot.id})")
+                if log_identity:
+                    print(f"✅ User document found by doc ID for UID: {uid} (doc: {user_snapshot.id})")
             else:
                 # Fallback: some projects store uid inside document fields instead of as doc ID
                 users_ref = db.collection('users')
                 user_query = users_ref.where('uid', '==', uid).limit(1)
                 user_docs = user_query.get()
                 if not user_docs:
-                    print(f"❌ User not found in users collection for UID: {uid}")
+                    if log_identity:
+                        print(f"❌ User not found in users collection for UID: {uid}")
                     return None, f"User not found in system for UID: {uid}"
                 user_doc = user_docs[0]
                 user_data = user_doc.to_dict()
                 user_data['doc_id'] = user_doc.id  # Add document ID for reference
-                print(f"✅ User document found by query for UID: {uid} (doc: {user_doc.id})")
+                if log_identity:
+                    print(f"✅ User document found by query for UID: {uid} (doc: {user_doc.id})")
         except Exception as e:
-            print(f"❌ Firestore user lookup error for UID {uid}: {e}")
+            if log_identity:
+                print(f"❌ Firestore user lookup error for UID {uid}: {e}")
             return None, f"User lookup failed: {e}"
         
         # Check if user is active
         if user_data.get('status') != 'active':
-            print(f"❌ User account is not active. Status: {user_data.get('status')}")
+            if log_identity:
+                print(f"❌ User account is not active. Status: {user_data.get('status')}")
             return None, f"User account is inactive. Status: {user_data.get('status')}"
         
         # Validate email match (optional additional security)
         if user_data.get('email') != email:
-            print(f"⚠️ Email mismatch - Token: {email}, DB: {user_data.get('email')}")
+            if log_identity:
+                print(f"⚠️ Email mismatch - Token: {email}, DB: {user_data.get('email')}")
             # Log but don't fail - email might be updated in Firebase Auth first
         
-        print(f"✅ User authenticated successfully: {user_data.get('displayName')} ({user_data.get('email')})")
+        if log_identity:
+            print(f"✅ User authenticated successfully: {user_data.get('displayName')} ({user_data.get('email')})")
         # Be defensive: permissions may be stored as dict, list, or other shapes.
         perms = user_data.get('permissions')
         try:
@@ -93,14 +101,16 @@ def verify_user_auth(req):
                 store_id = getattr(perms, '__repr__', lambda: str(perms))()
                 role_id = getattr(perms, '__repr__', lambda: str(perms))()
         except Exception as ex:
-            print(f"⚠️ Warning while parsing permissions for logging: {ex}")
+            if log_identity:
+                print(f"⚠️ Warning while parsing permissions for logging: {ex}")
             company_id = 'N/A'
             store_id = 'N/A'
             role_id = 'N/A'
 
-        print(f"🏢 Company: {company_id}")
-        print(f"🏪 Store: {store_id}")
-        print(f"👤 Role: {role_id}")
+        if log_identity:
+            print(f"🏢 Company: {company_id}")
+            print(f"🏪 Store: {store_id}")
+            print(f"👤 Role: {role_id}")
 
         # Expose verified Firebase Auth identity details to downstream handlers.
         user_data.setdefault('uid', uid)
@@ -108,6 +118,7 @@ def verify_user_auth(req):
             user_data.setdefault('email', email)
         user_data['auth_uid'] = uid
         user_data['auth_email'] = email
+        user_data['auth_email_verified'] = decoded_token.get('email_verified') is True
         
         return user_data, None
         
@@ -116,7 +127,8 @@ def verify_user_auth(req):
     except auth.ExpiredIdTokenError:
         return None, "ID token has expired"
     except Exception as e:
-        print(f"❌ Authentication error: {str(e)}")
+        if log_identity:
+            print(f"❌ Authentication error: {str(e)}")
         return None, f"Authentication failed: {str(e)}"
 
 def check_store_access(user_data, requested_store_id):
@@ -181,39 +193,37 @@ def check_store_access(user_data, requested_store_id):
         print(f"❌ Store access check error: {str(e)}")
         return False, f"Store access validation failed: {str(e)}"
 
-def require_auth(func):
-    """
-    Decorator to require Firebase authentication for API endpoints
-    Adds user data to request object as req.user
-    """
-    @wraps(func)
-    def wrapper(req):
-        # Skip auth for OPTIONS requests (CORS preflight)
-        if req.method == 'OPTIONS':
-            return func(req)
-        
-        user_data, error = verify_user_auth(req)
-        if error:
-            return https_fn.Response(
-                json.dumps({
-                    "success": False,
-                    "error": "Authentication required",
-                    "message": error
-                }),
-                status=401,
-                headers={
-                    "Content-Type": "application/json", 
-                    "Access-Control-Allow-Origin": "*",
-                    "WWW-Authenticate": "Bearer"
-                }
-            )
-        
-        # Add user data to request object
-        req.user = user_data
-        req.user_info = user_data
-        return func(req)
-    
-    return wrapper
+def require_auth(func=None, *, log_identity=True, expose_auth_error=True):
+    """Require Firebase authentication, optionally suppressing PII diagnostics."""
+    def decorate(endpoint):
+        @wraps(endpoint)
+        def wrapper(req):
+            if req.method == 'OPTIONS':
+                return endpoint(req)
+
+            user_data, error = verify_user_auth(req, log_identity=log_identity)
+            if error:
+                return https_fn.Response(
+                    json.dumps({
+                        "success": False,
+                        "error": "Authentication required",
+                        "message": error if expose_auth_error else "Authentication failed."
+                    }),
+                    status=401,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Access-Control-Allow-Origin": "*",
+                        "WWW-Authenticate": "Bearer"
+                    }
+                )
+
+            req.user = user_data
+            req.user_info = user_data
+            return endpoint(req)
+
+        return wrapper
+
+    return decorate(func) if func is not None else decorate
 
 def require_store_access(func):
     """

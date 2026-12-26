@@ -19,6 +19,15 @@
       "firebase.json",
       "**/.*",
       "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/api/ai/query",
+        "function": {
+          "functionId": "ai_query",
+          "region": "asia-east1"
+        }
+      }
     ]
   }
 }
