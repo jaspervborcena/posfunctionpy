@@ -7,6 +7,8 @@ initialize_app()
 # Importing the full BigQuery/Firestore trigger graph at startup can exceed the
 # Firebase backend bootstrap timeout during deploy discovery.
 from paypal_endpoints import paypal_client_config, paypal_create_order, paypal_capture_order
+from lalamove_endpoints import get_lalamove_quote
+from paymongo_endpoints import paymongo_create_test_qrph, paymongo_get_test_qrph_status
 from bigquery_triggers import (
     sync_order_to_bigquery,
     sync_order_to_bigquery_update,
@@ -37,6 +39,9 @@ __all__ = [
     "paypal_client_config",
     "paypal_create_order",
     "paypal_capture_order",
+    "get_lalamove_quote",
+    "paymongo_create_test_qrph",
+    "paymongo_get_test_qrph_status",
     "sync_order_to_bigquery",
     "sync_order_to_bigquery_update",
     "sync_order_selling_tracking_to_bigquery",
