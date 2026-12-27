@@ -5,6 +5,9 @@ codebase. It translates a natural-language question into a validated plan and
 builds a parameterized BigQuery `SELECT`. It does not create a second service,
 use PostgreSQL, execute SQL supplied by an LLM, or deploy itself.
 
+Open [the draw.io architecture diagram](./ai-reporting-architecture.drawio) to
+view the request flow, security boundaries, data access, and environment layout.
+
 ## Request
 
 Firebase Hosting rewrites `POST /api/ai/query` to the `ai_query` HTTPS function
