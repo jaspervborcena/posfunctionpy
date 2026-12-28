@@ -134,7 +134,9 @@ repository's table creation and query code:
   remain completed-only. Explicit requests for all, any, or every status are
   normalized to this summary and do not apply a status filter. Requests phrased
   as "not only completed" are treated the same way. Explicit month/year and
-  inclusive month-day ranges use deterministic date boundaries.
+  inclusive month-day ranges use deterministic date boundaries. Simple
+  all-status month summaries use a deterministic plan instead of relying on
+  the language model to select supported metrics and dimensions.
 - Filters: equality and membership (`eq`, `in`); at most 8 filters, 20 values
   per membership filter, and 3 group dimensions/sort fields.
 

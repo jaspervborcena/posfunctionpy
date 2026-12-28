@@ -111,7 +111,7 @@ class AIReportingServiceTests(unittest.TestCase):
             user(),
             QueryRequest(
                 "For September 1\u201330, 2026, show all orders grouped by status. "
-                "Include every status, not only completed."
+                "Include every status, not only completed, for cashier cashier-1."
             ),
         )
 
@@ -164,6 +164,31 @@ class AIReportingServiceTests(unittest.TestCase):
         self.assertEqual(plan.date_range.start_date, date(2026, 9, 1))
         self.assertEqual(plan.date_range.end_date, date(2026, 10, 1))
         self.assertEqual(plan.filters, ())
+        self.assertEqual(response["date_range"]["start_date"], "2026-09-01")
+        self.assertEqual(response["date_range"]["end_date_exclusive"], "2026-10-01")
+
+    def test_simple_all_status_month_query_does_not_depend_on_llm_plan(self):
+        provider = MagicMock()
+        provider.create_plan.return_value = {"unsupported": "planner output"}
+        executor = MagicMock()
+        executor.execute.return_value = ([], 0)
+        query = (
+            "Show all orders from September 2026, including every status—not only "
+            "completed. Group the results by status and show the distinct invoice "
+            "count, recorded quantity, and recorded item total for each status."
+        )
+
+        response = AIReportingService(settings(), provider, executor).run(
+            user(),
+            QueryRequest(query),
+        ).to_dict()
+
+        self.assertTrue(response["success"])
+        provider.create_plan.assert_not_called()
+        plan = executor.execute.call_args.args[0]
+        self.assertEqual(plan.dimensions, ("status",))
+        self.assertEqual(plan.date_range.start_date, date(2026, 9, 1))
+        self.assertEqual(plan.date_range.end_date, date(2026, 10, 1))
         self.assertEqual(response["date_range"]["start_date"], "2026-09-01")
         self.assertEqual(response["date_range"]["end_date_exclusive"], "2026-10-01")
 

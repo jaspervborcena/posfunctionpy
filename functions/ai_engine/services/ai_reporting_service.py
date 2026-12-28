@@ -27,6 +27,11 @@ _ALL_STATUS_INTENT = re.compile(
     r"|\bnot\s+(?:completed|complete)\s+only\b",
     re.IGNORECASE,
 )
+_NON_STATUS_FILTER_INTENT = re.compile(
+    r"\b(?:product|products|category|categories|cashier|cashiers|store|stores)\b"
+    r"|\bitem\s+code\b",
+    re.IGNORECASE,
+)
 _MONTHS = {
     "jan": 1,
     "january": 1,
@@ -98,6 +103,24 @@ def _requested_month_range(message: str) -> DateRange | None:
     return DateRange(start_date=start_date, end_date=end_date)
 
 
+def _all_status_month_plan(date_range: DateRange, max_result_rows: int) -> dict:
+    return {
+        "status": "ready",
+        "clarification": None,
+        "title": "Orders by status",
+        "entity": "sales_items",
+        "metrics": list(_ALL_STATUS_METRICS),
+        "dimensions": ["status"],
+        "filters": [],
+        "date_range": {
+            "start_date": date_range.start_date.isoformat(),
+            "end_date": date_range.end_date.isoformat(),
+        },
+        "sort": [{"field": "all_status_order_count", "direction": "desc"}],
+        "limit": min(max_result_rows, 1000),
+    }
+
+
 class AIReportingService:
     def __init__(
         self,
@@ -119,24 +142,34 @@ class AIReportingService:
             store_scope = resolve_store_scope(user_data)
         zone = ZoneInfo(request.time_zone)
         today = datetime.now(zone).date()
-        raw_plan = self.plan_provider.create_plan(
-            request.message,
-            today,
-            request.time_zone,
-        )
         requested_month = _requested_month_range(request.message)
         if (
             requested_month is not None
-            and isinstance(raw_plan, dict)
-            and raw_plan.get("status") == "ready"
+            and _requests_all_status_summary(request.message)
+            and _NON_STATUS_FILTER_INTENT.search(request.message) is None
         ):
-            raw_plan = {
-                **raw_plan,
-                "date_range": {
-                    "start_date": requested_month.start_date.isoformat(),
-                    "end_date": requested_month.end_date.isoformat(),
-                },
-            }
+            raw_plan = _all_status_month_plan(
+                requested_month,
+                self.settings.max_result_rows,
+            )
+        else:
+            raw_plan = self.plan_provider.create_plan(
+                request.message,
+                today,
+                request.time_zone,
+            )
+            if (
+                requested_month is not None
+                and isinstance(raw_plan, dict)
+                and raw_plan.get("status") == "ready"
+            ):
+                raw_plan = {
+                    **raw_plan,
+                    "date_range": {
+                        "start_date": requested_month.start_date.isoformat(),
+                        "end_date": requested_month.end_date.isoformat(),
+                    },
+                }
         planner_result = validate_planner_output(
             raw_plan,
             QueryLimits(
