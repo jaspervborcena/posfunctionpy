@@ -38,6 +38,7 @@ SALES_ITEM_FIELDS = {
         FieldDefinition("cashier_id", "cashierId", "Cashier ID", "STRING"),
         FieldDefinition("cashier_name", "cashierName", "Cashier", "STRING"),
         FieldDefinition("store_id", "storeId", "Store ID", "STRING"),
+        FieldDefinition("status", "status", "Order status", "STRING"),
         FieldDefinition(
             "sale_date",
             "DATE(createdAt, @time_zone)",
@@ -72,6 +73,27 @@ SALES_ITEM_METRICS = {
             "INT64",
             "Distinct non-null invoice numbers with completed item rows.",
         ),
+        MetricDefinition(
+            "all_status_order_count",
+            "COUNT(DISTINCT invoiceNumber)",
+            "Orders (all statuses)",
+            "INT64",
+            "Distinct non-null invoice numbers across all order statuses.",
+        ),
+        MetricDefinition(
+            "all_status_recorded_quantity",
+            "COALESCE(SUM(COALESCE(quantity, 0)), 0)",
+            "Recorded quantity (all statuses)",
+            "INT64",
+            "Sum of item quantities across all statuses; not completed sales quantity.",
+        ),
+        MetricDefinition(
+            "all_status_recorded_item_total",
+            "COALESCE(SUM(COALESCE(total, 0)), 0)",
+            "Recorded item total (all statuses)",
+            "FLOAT64",
+            "Sum of recorded item totals across all statuses; not net sales or revenue.",
+        ),
     )
 }
 
@@ -98,6 +120,7 @@ FILTERABLE_FIELDS = frozenset(
         "cashier_id",
         "cashier_name",
         "store_id",
+        "status",
     }
 )
 GROUPABLE_FIELDS = frozenset(SALES_ITEM_FIELDS)

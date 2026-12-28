@@ -32,6 +32,25 @@ class QueryValidatorTests(unittest.TestCase):
         self.assertEqual(result.status, "ready")
         self.assertEqual(result.plan.metrics, ("quantity_sold",))
 
+    def test_accepts_status_summary_for_any_status(self):
+        plan = valid_plan()
+        plan["metrics"] = [
+            "all_status_order_count",
+            "all_status_recorded_quantity",
+            "all_status_recorded_item_total",
+        ]
+        plan["dimensions"] = ["status"]
+        plan["filters"] = [
+            {"field": "status", "operator": "eq", "value": "pending"}
+        ]
+        plan["sort"] = [{"field": "all_status_order_count", "direction": "desc"}]
+
+        result = validate_planner_output(plan, self.limits, self.today)
+
+        self.assertEqual(result.plan.dimensions, ("status",))
+        self.assertEqual(result.plan.filters[0].value, "pending")
+        self.assertEqual(result.plan.metrics, tuple(plan["metrics"]))
+
     def test_accepts_current_month_range_with_tomorrow_as_exclusive_end(self):
         plan = valid_plan()
         plan["date_range"] = {

@@ -95,6 +95,59 @@ class AIReportingServiceTests(unittest.TestCase):
         self.assertFalse(response["pagination"]["has_more"])
         provider.create_plan.assert_called_once()
 
+    def test_all_status_request_forces_summary_even_if_planner_filters_completed(self):
+        provider = MagicMock()
+        provider.create_plan.return_value = {
+            **ready_plan(),
+            "filters": [
+                {"field": "status", "operator": "eq", "value": "completed"},
+                {"field": "cashier_id", "operator": "eq", "value": "cashier-1"},
+            ],
+        }
+        executor = MagicMock()
+        executor.execute.return_value = ([], 0)
+
+        AIReportingService(settings(), provider, executor).run(
+            user(),
+            QueryRequest(
+                "For September 1-30, 2026, show all orders grouped by status. "
+                "Include every status, not only completed."
+            ),
+        )
+
+        plan = executor.execute.call_args.args[0]
+        self.assertEqual(
+            plan.metrics,
+            (
+                "all_status_order_count",
+                "all_status_recorded_quantity",
+                "all_status_recorded_item_total",
+            ),
+        )
+        self.assertEqual(plan.dimensions, ("status",))
+        self.assertEqual(plan.date_range.start_date, date(2026, 1, 1))
+        self.assertEqual(plan.date_range.end_date, date(2026, 2, 1))
+        self.assertEqual(
+            [(filter_spec.field, filter_spec.value) for filter_spec in plan.filters],
+            [("cashier_id", "cashier-1")],
+        )
+        self.assertEqual(plan.sort[0].field, "all_status_order_count")
+
+    def test_all_status_request_with_exclusion_keeps_planner_plan(self):
+        provider = MagicMock()
+        provider.create_plan.return_value = ready_plan()
+        executor = MagicMock()
+        executor.execute.return_value = ([], 0)
+
+        AIReportingService(settings(), provider, executor).run(
+            user(),
+            QueryRequest("Show all statuses except completed for September 2026."),
+        )
+
+        plan = executor.execute.call_args.args[0]
+        self.assertEqual(plan.metrics, ("completed_item_total",))
+        self.assertEqual(plan.dimensions, ("product_name",))
+
     def test_unsupported_question_returns_clarification(self):
         provider = MagicMock()
         provider.create_plan.return_value = {
