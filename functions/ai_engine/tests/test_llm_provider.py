@@ -3,7 +3,9 @@ import unittest
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-from ai_engine.exceptions.ai_exceptions import LLMProviderError
+import requests
+
+from ai_engine.exceptions.ai_exceptions import ConfigurationError, LLMProviderError
 from ai_engine.llm.provider import OpenAICompatibleProvider
 
 
@@ -67,6 +69,129 @@ class LLMProviderTests(unittest.TestCase):
             self.assertRaises(LLMProviderError),
         ):
             self.provider.create_plan("Show a report", date(2026, 2, 12))
+
+    def test_identifies_model_rejection_without_exposing_provider_body(self):
+        response = MagicMock()
+        response.status_code = 404
+        response.json.return_value = {
+            "error": {
+                "code": "model_not_found",
+                "param": "model",
+                "message": "The model test-model does not exist.",
+            }
+        }
+        response.raise_for_status.side_effect = requests.HTTPError(response=response)
+
+        with (
+            patch("ai_engine.llm.provider.requests.post", return_value=response),
+            self.assertRaises(LLMProviderError) as raised,
+        ):
+            self.provider.create_plan("Show a report", date(2026, 2, 12))
+
+        self.assertEqual(raised.exception.code, "llm_model_rejected")
+        self.assertEqual(raised.exception.provider_status, 404)
+        self.assertNotIn("test-model does not exist", str(raised.exception))
+        self.assertNotIn("test-key", str(raised.exception))
+
+    def test_identifies_missing_provider_endpoint(self):
+        response = MagicMock()
+        response.status_code = 404
+        response.json.return_value = {"error": {"message": "Not Found"}}
+        response.raise_for_status.side_effect = requests.HTTPError(response=response)
+
+        with (
+            patch("ai_engine.llm.provider.requests.post", return_value=response),
+            self.assertRaises(LLMProviderError) as raised,
+        ):
+            self.provider.create_plan("Show a report", date(2026, 2, 12))
+
+        self.assertEqual(raised.exception.code, "llm_endpoint_not_found")
+        self.assertEqual(raised.exception.provider_status, 404)
+        self.assertIn("AI_LLM_BASE_URL", str(raised.exception))
+
+    def test_identifies_rejected_api_key(self):
+        response = MagicMock()
+        response.status_code = 401
+        response.json.return_value = {
+            "error": {
+                "code": "invalid_api_key",
+                "message": "Sensitive provider response",
+            }
+        }
+        response.raise_for_status.side_effect = requests.HTTPError(response=response)
+
+        with (
+            patch("ai_engine.llm.provider.requests.post", return_value=response),
+            self.assertRaises(LLMProviderError) as raised,
+        ):
+            self.provider.create_plan("Show a report", date(2026, 2, 12))
+
+        self.assertEqual(raised.exception.code, "llm_api_key_rejected")
+        self.assertEqual(raised.exception.provider_status, 401)
+        self.assertNotIn("Sensitive provider response", str(raised.exception))
+
+    def test_identifies_invalid_base_url_without_exposing_request_details(self):
+        with (
+            patch(
+                "ai_engine.llm.provider.requests.post",
+                side_effect=requests.exceptions.InvalidURL("private URL details"),
+            ),
+            self.assertRaises(LLMProviderError) as raised,
+        ):
+            self.provider.create_plan("Show a report", date(2026, 2, 12))
+
+        self.assertEqual(raised.exception.code, "llm_base_url_invalid")
+        self.assertIn("AI_LLM_BASE_URL", str(raised.exception))
+        self.assertNotIn("private URL details", str(raised.exception))
+
+    def test_rejects_an_insecure_base_url(self):
+        with self.assertRaises(ConfigurationError) as raised:
+            OpenAICompatibleProvider(
+                "http://llm.example/v1",
+                "test-model",
+                "test-key",
+                5,
+            )
+
+        self.assertEqual(raised.exception.code, "llm_base_url_invalid")
+        self.assertIn("AI_LLM_BASE_URL", str(raised.exception))
+
+    def test_rejects_a_missing_model(self):
+        with self.assertRaises(ConfigurationError) as raised:
+            OpenAICompatibleProvider(
+                "https://llm.example/v1",
+                "",
+                "test-key",
+                5,
+            )
+
+        self.assertEqual(raised.exception.code, "llm_model_missing")
+        self.assertIn("AI_LLM_MODEL", str(raised.exception))
+
+    def test_identifies_unsupported_structured_output(self):
+        response = MagicMock()
+        response.status_code = 400
+        response.json.return_value = {
+            "error": {
+                "code": "unsupported_parameter",
+                "param": "response_format",
+                "message": "Sensitive provider response",
+            }
+        }
+        response.raise_for_status.side_effect = requests.HTTPError(response=response)
+
+        with (
+            patch("ai_engine.llm.provider.requests.post", return_value=response),
+            self.assertRaises(LLMProviderError) as raised,
+        ):
+            self.provider.create_plan("Show a report", date(2026, 2, 12))
+
+        self.assertEqual(
+            raised.exception.code,
+            "llm_structured_output_unsupported",
+        )
+        self.assertEqual(raised.exception.provider_status, 400)
+        self.assertNotIn("Sensitive provider response", str(raised.exception))
 
 
 if __name__ == "__main__":

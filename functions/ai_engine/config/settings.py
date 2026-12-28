@@ -11,9 +11,15 @@ def _integer_setting(name: str, default: int, minimum: int = 1) -> int:
     try:
         parsed = int(value)
     except ValueError as error:
-        raise ConfigurationError(f"{name} must be an integer.") from error
+        raise ConfigurationError(
+            f"{name} must be an integer.",
+            code=f"{name.lower()}_invalid",
+        ) from error
     if parsed < minimum:
-        raise ConfigurationError(f"{name} must be at least {minimum}.")
+        raise ConfigurationError(
+            f"{name} must be at least {minimum}.",
+            code=f"{name.lower()}_invalid",
+        )
     return parsed
 
 
@@ -30,7 +36,10 @@ def _boolean_setting(
         return True
     if normalized in {"false", "0", "no"}:
         return False
-    raise ConfigurationError(f"{name} must be true or false.")
+    raise ConfigurationError(
+        f"{name} must be true or false.",
+        code=f"{name.lower()}_invalid",
+    )
 
 
 @dataclass(frozen=True)

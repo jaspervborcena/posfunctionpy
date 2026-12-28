@@ -37,6 +37,16 @@ metadata. A question that needs clarification returns HTTP 200 with
 `success: false` and `status: "clarification_required"`. Authentication failures
 return 401; authenticated but unauthorized requests return 403.
 
+Configuration failures return HTTP 503 with an `error` naming the invalid
+setting and an `errorCode` such as `llm_base_url_missing` or
+`llm_model_secret_unavailable`. Provider failures return HTTP 502 with a safe
+`errorCode`; HTTP failures also include `providerStatus`. For example,
+`llm_model_rejected` identifies a rejected model, `llm_endpoint_not_found`
+points to `AI_LLM_BASE_URL`, and `llm_api_key_rejected` identifies provider
+authentication. `llm_structured_output_unsupported` indicates the
+model/provider does not accept the required JSON Schema format. Raw provider
+error bodies and credentials are never returned.
+
 Example successful response:
 
 ```json

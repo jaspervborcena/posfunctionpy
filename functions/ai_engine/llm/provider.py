@@ -108,6 +108,120 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _provider_error_fields(
+    response: requests.Response,
+) -> tuple[str | None, str | None, str]:
+    try:
+        payload = response.json()
+    except ValueError:
+        return None, None, ""
+    if not isinstance(payload, dict) or not isinstance(payload.get("error"), dict):
+        return None, None, ""
+
+    error = payload["error"]
+    code = error.get("code")
+    param = error.get("param")
+    message = error.get("message")
+    return (
+        code.strip().lower() if isinstance(code, str) else None,
+        param.strip().lower() if isinstance(param, str) else None,
+        message.strip().lower() if isinstance(message, str) else "",
+    )
+
+
+def _is_model_error(code: str | None, param: str | None, message: str) -> bool:
+    if code in {"model_not_found", "invalid_model", "model_not_supported"}:
+        return True
+    if param == "model":
+        return True
+    return "model" in message and any(
+        phrase in message
+        for phrase in (
+            "not found",
+            "does not exist",
+            "not available",
+            "invalid model",
+            "unsupported model",
+            "do not have access",
+        )
+    )
+
+
+def _http_provider_error(response: requests.Response) -> LLMProviderError:
+    status = response.status_code
+    code, param, message = _provider_error_fields(response)
+    if status == 401:
+        return LLMProviderError(
+            "The LLM provider rejected AI_LLM_API_KEY.",
+            code="llm_api_key_rejected",
+            provider_status=status,
+        )
+    if status == 403:
+        if _is_model_error(code, param, message):
+            return LLMProviderError(
+                "AI_LLM_MODEL is not available to the configured provider account.",
+                code="llm_model_access_denied",
+                provider_status=status,
+            )
+        return LLMProviderError(
+            "The LLM provider denied access. Check AI_LLM_API_KEY permissions.",
+            code="llm_provider_access_denied",
+            provider_status=status,
+        )
+    if _is_model_error(code, param, message):
+        return LLMProviderError(
+            "The LLM provider rejected AI_LLM_MODEL. Check the model ID and access.",
+            code="llm_model_rejected",
+            provider_status=status,
+        )
+    if status == 404:
+        return LLMProviderError(
+            "The LLM provider endpoint returned 404. Check AI_LLM_BASE_URL.",
+            code="llm_endpoint_not_found",
+            provider_status=status,
+        )
+    if status == 400:
+        if code in {"unsupported_parameter", "unsupported_value"} and param in {
+            "response_format",
+            "json_schema",
+        }:
+            return LLMProviderError(
+                "The configured model or provider does not support the required "
+                "JSON Schema response format.",
+                code="llm_structured_output_unsupported",
+                provider_status=status,
+            )
+        return LLMProviderError(
+            "The LLM provider rejected the request. Check AI_LLM_MODEL and "
+            "structured-output support.",
+            code="llm_provider_bad_request",
+            provider_status=status,
+        )
+    if status == 429:
+        if code == "insufficient_quota":
+            return LLMProviderError(
+                "The LLM provider account has insufficient quota or billing.",
+                code="llm_provider_quota_exceeded",
+                provider_status=status,
+            )
+        return LLMProviderError(
+            "The LLM provider rate limit was reached.",
+            code="llm_provider_rate_limited",
+            provider_status=status,
+        )
+    if status >= 500:
+        return LLMProviderError(
+            f"The LLM provider returned HTTP {status}.",
+            code="llm_provider_unavailable",
+            provider_status=status,
+        )
+    return LLMProviderError(
+        f"The LLM provider rejected the request (HTTP {status}).",
+        code="llm_provider_request_failed",
+        provider_status=status,
+    )
+
+
 class OpenAICompatibleProvider:
     def __init__(
         self,
@@ -130,12 +244,19 @@ class OpenAICompatibleProvider:
             )
         ):
             raise ConfigurationError(
-                "AI_LLM_BASE_URL must be an HTTPS URL (HTTP is allowed for localhost)."
+                "AI_LLM_BASE_URL must be an HTTPS URL (HTTP is allowed for localhost).",
+                code="llm_base_url_invalid",
             )
         if not model:
-            raise ConfigurationError("AI_LLM_MODEL must be configured.")
+            raise ConfigurationError(
+                "AI_LLM_MODEL must be configured.",
+                code="llm_model_missing",
+            )
         if not api_key:
-            raise ConfigurationError("AI_LLM_API_KEY must be configured.")
+            raise ConfigurationError(
+                "AI_LLM_API_KEY must be configured.",
+                code="llm_api_key_missing",
+            )
         self.endpoint = f"{base_url.rstrip('/')}/chat/completions"
         self.model = model
         self.api_key = api_key
@@ -170,9 +291,34 @@ class OpenAICompatibleProvider:
             )
             response.raise_for_status()
         except requests.RequestException as error:
-            status = getattr(getattr(error, "response", None), "status_code", None)
+            if error.response is not None:
+                raise _http_provider_error(error.response) from error
+            if isinstance(
+                error,
+                (
+                    requests.exceptions.InvalidSchema,
+                    requests.exceptions.InvalidURL,
+                    requests.exceptions.MissingSchema,
+                ),
+            ):
+                raise LLMProviderError(
+                    "AI_LLM_BASE_URL is invalid.",
+                    code="llm_base_url_invalid",
+                ) from error
+            if isinstance(error, requests.Timeout):
+                raise LLMProviderError(
+                    "Timed out contacting the LLM provider. Check AI_LLM_BASE_URL.",
+                    code="llm_provider_timeout",
+                ) from error
+            if isinstance(error, requests.ConnectionError):
+                raise LLMProviderError(
+                    "Could not reach the LLM provider. Check AI_LLM_BASE_URL and "
+                    "network availability.",
+                    code="llm_provider_unreachable",
+                ) from error
             raise LLMProviderError(
-                f"The configured LLM provider request failed (status={status})."
+                "The LLM provider request failed before receiving a response.",
+                code="llm_provider_request_failed",
             ) from error
 
         try:
@@ -183,11 +329,15 @@ class OpenAICompatibleProvider:
             plan = json.loads(content, object_pairs_hook=_reject_duplicate_keys)
         except (ValueError, KeyError, IndexError, TypeError) as error:
             raise LLMProviderError(
-                "The configured LLM provider returned an invalid structured response."
+                "The LLM provider response did not match the required JSON plan. "
+                "Check that AI_LLM_MODEL supports JSON Schema structured outputs.",
+                code="llm_invalid_structured_response",
             ) from error
         if not isinstance(plan, dict):
             raise LLMProviderError(
-                "The configured LLM provider returned an invalid structured response."
+                "The LLM provider response did not match the required JSON plan. "
+                "Check that AI_LLM_MODEL supports JSON Schema structured outputs.",
+                code="llm_invalid_structured_response",
             )
         return plan
 
@@ -197,9 +347,15 @@ def create_provider(
     api_key: str,
 ) -> QueryPlanProvider:
     if settings.provider != "openai_compatible":
-        raise ConfigurationError("AI_LLM_PROVIDER is not supported.")
+        raise ConfigurationError(
+            "AI_LLM_PROVIDER is not supported.",
+            code="llm_provider_unsupported",
+        )
     if not settings.provider_base_url:
-        raise ConfigurationError("AI_LLM_BASE_URL must be configured.")
+        raise ConfigurationError(
+            "AI_LLM_BASE_URL must be configured.",
+            code="llm_base_url_missing",
+        )
     return OpenAICompatibleProvider(
         base_url=settings.provider_base_url,
         model=settings.model,
