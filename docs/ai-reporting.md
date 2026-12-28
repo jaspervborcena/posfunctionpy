@@ -21,14 +21,18 @@ Content-Type: application/json
 
 ```json
 {
-  "message": "Show the top 10 products by completed quantity this month"
+  "message": "Show the top 10 products by completed quantity this month",
+  "time_zone": "Asia/Manila"
 }
 ```
 
-Only `message` and optional one-based `page` are accepted. Role, email, store
-scope, SQL, and all other client fields are rejected. To fetch another page,
-send the same question with the requested `page`; the server still generates
-and validates a plan for each request.
+`time_zone` is an optional IANA time zone; it defaults to `Asia/Manila` for
+older clients. The UI sends the browser's detected time zone. The server
+validates it and uses it to interpret relative dates, filter timestamp bounds,
+and derive displayed sale dates. Role, email, store scope, SQL, and all other
+client fields are rejected. To fetch another page, send the same question with
+the requested `page`; the server still generates and validates a plan for each
+request.
 
 A successful response contains `success`, `status`, the original `query`,
 `report.title`, column definitions, structured `rows`, `total_rows`,
@@ -65,7 +69,11 @@ Example successful response:
   },
   "visualization": {"type": "bar"},
   "applied_filters": [],
-  "date_range": {"start_date": "2026-12-01", "end_date_exclusive": "2026-12-27"},
+  "date_range": {
+    "start_date": "2026-12-01",
+    "end_date_exclusive": "2026-12-27",
+    "time_zone": "Asia/Manila"
+  },
   "pagination": {
     "page": 1,
     "limit": 10,
@@ -122,10 +130,12 @@ repository's table creation and query code:
 - Filters: equality and membership (`eq`, `in`); at most 8 filters, 20 values
   per membership filter, and 3 group dimensions/sort fields.
 
-Relative dates and `DATE(createdAt)` are interpreted in UTC, matching the
-existing API's date parsing. Date ranges include their start and exclude their
-end; requests through today use tomorrow as the exclusive end date, so future
-days are not queried.
+`createdAt` is stored as a BigQuery `TIMESTAMP`. Date ranges use the caller's
+validated IANA time zone: local midnight boundaries are converted to UTC for
+the timestamp filter, and the `sale_date` dimension is derived in that same
+time zone. Date ranges include their start and exclude their end; requests
+through today use tomorrow as the exclusive end date, so future local dates
+are not queried.
 
 These metrics include only rows with `status = 'completed'`. The
 `completed_item_total` metric sums the existing item-level `total` field; it is

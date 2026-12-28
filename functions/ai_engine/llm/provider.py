@@ -17,7 +17,12 @@ from ai_engine.llm.prompts import build_system_prompt
 
 
 class QueryPlanProvider(Protocol):
-    def create_plan(self, question: str, today: date) -> dict[str, Any]:
+    def create_plan(
+        self,
+        question: str,
+        today: date,
+        time_zone: str = "Asia/Manila",
+    ) -> dict[str, Any]:
         ...
 
 
@@ -288,11 +293,19 @@ class OpenAICompatibleProvider:
         self.api_key = api_key
         self.timeout_seconds = timeout_seconds
 
-    def create_plan(self, question: str, today: date) -> dict[str, Any]:
+    def create_plan(
+        self,
+        question: str,
+        today: date,
+        time_zone: str = "Asia/Manila",
+    ) -> dict[str, Any]:
         payload = {
             "model": self.model,
             "messages": [
-                {"role": "system", "content": build_system_prompt(today)},
+                {
+                    "role": "system",
+                    "content": build_system_prompt(today, time_zone),
+                },
                 {"role": "user", "content": question},
             ],
             "response_format": {

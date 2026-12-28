@@ -38,7 +38,12 @@ SALES_ITEM_FIELDS = {
         FieldDefinition("cashier_id", "cashierId", "Cashier ID", "STRING"),
         FieldDefinition("cashier_name", "cashierName", "Cashier", "STRING"),
         FieldDefinition("store_id", "storeId", "Store ID", "STRING"),
-        FieldDefinition("sale_date", "DATE(createdAt)", "Sale date", "DATE"),
+        FieldDefinition(
+            "sale_date",
+            "DATE(createdAt, @time_zone)",
+            "Sale date",
+            "DATE",
+        ),
     )
 }
 

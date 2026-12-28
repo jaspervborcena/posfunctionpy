@@ -23,8 +23,9 @@ class BigQueryExecutor:
         plan: QueryPlan,
         store_scope: StoreScope,
         settings: AIReportingSettings,
+        time_zone: str,
     ) -> tuple[list[dict[str, Any]], int]:
-        built_query = build_query(plan, store_scope)
+        built_query = build_query(plan, store_scope, time_zone)
         query_parameters = []
         for parameter in built_query.parameters:
             if parameter.is_array:

@@ -1,5 +1,6 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from dataclasses import replace
+from zoneinfo import ZoneInfo
 
 from ai_engine.config.settings import AIReportingSettings
 from ai_engine.exceptions.ai_exceptions import InvalidPlanError
@@ -33,8 +34,13 @@ class AIReportingService:
     ) -> QueryResponse:
         if store_scope is None:
             store_scope = resolve_store_scope(user_data)
-        today = datetime.now(timezone.utc).date()
-        raw_plan = self.plan_provider.create_plan(request.message, today)
+        zone = ZoneInfo(request.time_zone)
+        today = datetime.now(zone).date()
+        raw_plan = self.plan_provider.create_plan(
+            request.message,
+            today,
+            request.time_zone,
+        )
         planner_result = validate_planner_output(
             raw_plan,
             QueryLimits(
@@ -55,5 +61,16 @@ class AIReportingService:
         if plan is None:
             raise InvalidPlanError("A ready planner response must contain a query plan.")
         plan = replace(plan, page=request.page)
-        rows, total_rows = self.executor.execute(plan, store_scope, self.settings)
-        return format_response(request.message, plan, rows, total_rows)
+        rows, total_rows = self.executor.execute(
+            plan,
+            store_scope,
+            self.settings,
+            request.time_zone,
+        )
+        return format_response(
+            request.message,
+            plan,
+            rows,
+            total_rows,
+            request.time_zone,
+        )

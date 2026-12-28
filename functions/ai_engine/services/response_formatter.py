@@ -38,6 +38,7 @@ def format_response(
     plan: QueryPlan,
     rows: list[dict[str, Any]],
     total_rows: int,
+    time_zone: str,
 ) -> QueryResponse:
     entity = REPORTING_ENTITIES[plan.entity]
     columns = []
@@ -94,6 +95,7 @@ def format_response(
         date_range={
             "start_date": plan.date_range.start_date.isoformat(),
             "end_date_exclusive": plan.date_range.end_date.isoformat(),
+            "time_zone": time_zone,
         },
         pagination={
             "page": plan.page,

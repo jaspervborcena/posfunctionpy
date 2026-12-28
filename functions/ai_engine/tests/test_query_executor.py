@@ -59,6 +59,7 @@ class QueryExecutorTests(unittest.TestCase):
                 plan,
                 StoreScope(all_companies=True),
                 settings,
+                "Asia/Manila",
             )
 
         client.query.return_value.result.assert_called_once_with(timeout=2)
