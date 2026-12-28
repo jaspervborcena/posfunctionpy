@@ -26,6 +26,7 @@ from auth_middleware import require_auth
 logger = logging.getLogger(__name__)
 AI_LLM_API_KEY = params.SecretParam("AI_LLM_API_KEY")
 AI_LLM_BASE_URL = params.SecretParam("AI_LLM_BASE_URL")
+AI_LLM_PROVIDER = params.SecretParam("AI_LLM_PROVIDER")
 AI_LLM_MODEL = params.SecretParam("AI_LLM_MODEL")
 AI_REPORTING_ENABLED = params.SecretParam("AI_REPORTING_ENABLED")
 _semaphore_lock = threading.Lock()
@@ -132,6 +133,7 @@ def _error_response(error: Exception, origin: str | None) -> https_fn.Response:
     secrets=[
         AI_LLM_API_KEY,
         AI_LLM_BASE_URL,
+        AI_LLM_PROVIDER,
         AI_LLM_MODEL,
         AI_REPORTING_ENABLED,
     ],
@@ -164,6 +166,13 @@ def ai_query(req: https_fn.Request) -> https_fn.Response:
                 code="llm_base_url_secret_unavailable",
             ) from error
         try:
+            provider_secret = AI_LLM_PROVIDER.value
+        except ValueError as error:
+            raise ConfigurationError(
+                "AI_LLM_PROVIDER secret is unavailable.",
+                code="llm_provider_secret_unavailable",
+            ) from error
+        try:
             model_secret = AI_LLM_MODEL.value
         except ValueError as error:
             raise ConfigurationError(
@@ -172,6 +181,7 @@ def ai_query(req: https_fn.Request) -> https_fn.Response:
             ) from error
         settings = get_settings(
             enabled_secret=enabled_secret,
+            provider_secret=provider_secret,
             provider_base_url_secret=provider_base_url_secret,
             model_secret=model_secret,
         )

@@ -61,9 +61,15 @@ class AIReportingSettings:
 def get_settings(
     *,
     enabled_secret: str | None = None,
+    provider_secret: str | None = None,
     provider_base_url_secret: str | None = None,
     model_secret: str | None = None,
 ) -> AIReportingSettings:
+    provider = (
+        os.environ.get("AI_LLM_PROVIDER", "openai_compatible")
+        if provider_secret is None
+        else provider_secret
+    )
     provider_base_url = (
         os.environ.get("AI_LLM_BASE_URL", "")
         if provider_base_url_secret is None
@@ -78,7 +84,7 @@ def get_settings(
             False,
             enabled_secret,
         ),
-        provider=os.environ.get("AI_LLM_PROVIDER", "openai_compatible").strip(),
+        provider=provider.strip(),
         provider_base_url=provider_base_url.strip(),
         model=model.strip(),
         request_timeout_seconds=_integer_setting("AI_LLM_TIMEOUT_SECONDS", 20),

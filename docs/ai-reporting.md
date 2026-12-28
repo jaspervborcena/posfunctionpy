@@ -157,6 +157,7 @@ are read by the function at runtime:
 | --- | --- |
 | `AI_LLM_API_KEY` | Provider API credential |
 | `AI_LLM_BASE_URL` | HTTPS provider API base URL ending at its API version |
+| `AI_LLM_PROVIDER` | Provider adapter; currently must be `openai_compatible` |
 | `AI_LLM_MODEL` | Structured-output capable model ID |
 | `AI_REPORTING_ENABLED` | Set to `true` to enable reporting; otherwise requests are disabled |
 
@@ -166,6 +167,7 @@ development and production project IDs. The CLI prompts for each value:
 ```powershell
 firebase functions:secrets:set AI_LLM_API_KEY --project <project-id>
 firebase functions:secrets:set AI_LLM_BASE_URL --project <project-id>
+firebase functions:secrets:set AI_LLM_PROVIDER --project <project-id>
 firebase functions:secrets:set AI_LLM_MODEL --project <project-id>
 firebase functions:secrets:set AI_REPORTING_ENABLED --project <project-id>
 ```
@@ -179,7 +181,6 @@ the project's managed environment:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AI_LLM_PROVIDER` | `openai_compatible` | Provider adapter |
 | `AI_LLM_TIMEOUT_SECONDS` | `20` | Provider request timeout |
 | `AI_MAX_REQUEST_LENGTH` | `1000` | Maximum question length |
 | `AI_MAX_RESULT_ROWS` | `100` | Maximum returned rows |
