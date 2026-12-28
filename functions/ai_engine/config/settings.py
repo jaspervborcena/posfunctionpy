@@ -11,9 +11,15 @@ def _integer_setting(name: str, default: int, minimum: int = 1) -> int:
     try:
         parsed = int(value)
     except ValueError as error:
-        raise ConfigurationError(f"{name} must be an integer.") from error
+        raise ConfigurationError(
+            f"{name} must be an integer.",
+            code=f"{name.lower()}_invalid",
+        ) from error
     if parsed < minimum:
-        raise ConfigurationError(f"{name} must be at least {minimum}.")
+        raise ConfigurationError(
+            f"{name} must be at least {minimum}.",
+            code=f"{name.lower()}_invalid",
+        )
     return parsed
 
 
@@ -30,7 +36,10 @@ def _boolean_setting(
         return True
     if normalized in {"false", "0", "no"}:
         return False
-    raise ConfigurationError(f"{name} must be true or false.")
+    raise ConfigurationError(
+        f"{name} must be true or false.",
+        code=f"{name.lower()}_invalid",
+    )
 
 
 @dataclass(frozen=True)
@@ -52,9 +61,15 @@ class AIReportingSettings:
 def get_settings(
     *,
     enabled_secret: str | None = None,
+    provider_secret: str | None = None,
     provider_base_url_secret: str | None = None,
     model_secret: str | None = None,
 ) -> AIReportingSettings:
+    provider = (
+        os.environ.get("AI_LLM_PROVIDER", "openai_compatible")
+        if provider_secret is None
+        else provider_secret
+    )
     provider_base_url = (
         os.environ.get("AI_LLM_BASE_URL", "")
         if provider_base_url_secret is None
@@ -69,7 +84,7 @@ def get_settings(
             False,
             enabled_secret,
         ),
-        provider=os.environ.get("AI_LLM_PROVIDER", "openai_compatible").strip(),
+        provider=provider.strip(),
         provider_base_url=provider_base_url.strip(),
         model=model.strip(),
         request_timeout_seconds=_integer_setting("AI_LLM_TIMEOUT_SECONDS", 20),

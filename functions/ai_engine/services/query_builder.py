@@ -1,4 +1,6 @@
 import re
+from datetime import datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 from ai_engine.exceptions.ai_exceptions import AccessDeniedError, InvalidPlanError
 from ai_engine.models.query_plan import (
@@ -14,7 +16,11 @@ from ai_engine.semantic.registry import REPORTING_ENTITIES
 _TABLE_REFERENCE = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+$")
 
 
-def build_query(plan: QueryPlan, store_scope: StoreScope) -> BuiltQuery:
+def build_query(
+    plan: QueryPlan,
+    store_scope: StoreScope,
+    time_zone: str,
+) -> BuiltQuery:
     entity = REPORTING_ENTITIES.get(plan.entity)
     if entity is None:
         raise InvalidPlanError("The query plan contains an unsupported entity.")
@@ -58,14 +64,27 @@ def build_query(plan: QueryPlan, store_scope: StoreScope) -> BuiltQuery:
             raise InvalidPlanError("The query plan contains an unsupported metric.")
         select_parts.append(f"{metric.expression} AS `{metric.key}`")
 
+    zone = ZoneInfo(time_zone)
+    start_timestamp = datetime.combine(
+        plan.date_range.start_date,
+        time.min,
+        tzinfo=zone,
+    ).astimezone(timezone.utc)
+    end_timestamp = datetime.combine(
+        plan.date_range.end_date,
+        time.min,
+        tzinfo=zone,
+    ).astimezone(timezone.utc)
     parameters = [
-        QueryParameter("start_date", "DATE", plan.date_range.start_date),
-        QueryParameter("end_date", "DATE", plan.date_range.end_date),
+        QueryParameter("start_timestamp", "TIMESTAMP", start_timestamp),
+        QueryParameter("end_timestamp", "TIMESTAMP", end_timestamp),
     ]
     predicates = [
-        f"DATE({entity.date_column}) >= @start_date",
-        f"DATE({entity.date_column}) < @end_date",
+        f"{entity.date_column} >= @start_timestamp",
+        f"{entity.date_column} < @end_timestamp",
     ]
+    if "sale_date" in plan.dimensions:
+        parameters.append(QueryParameter("time_zone", "STRING", time_zone))
     if not store_scope.all_companies:
         company_ids = tuple(
             sorted({company_id for company_id, _ in store_scope.store_ids_by_company})

@@ -21,14 +21,18 @@ Content-Type: application/json
 
 ```json
 {
-  "message": "Show the top 10 products by completed quantity this month"
+  "message": "Show the top 10 products by completed quantity this month",
+  "time_zone": "Asia/Manila"
 }
 ```
 
-Only `message` and optional one-based `page` are accepted. Role, email, store
-scope, SQL, and all other client fields are rejected. To fetch another page,
-send the same question with the requested `page`; the server still generates
-and validates a plan for each request.
+`time_zone` is an optional IANA time zone; it defaults to `Asia/Manila` for
+older clients. The UI sends the browser's detected time zone. The server
+validates it and uses it to interpret relative dates, filter timestamp bounds,
+and derive displayed sale dates. Role, email, store scope, SQL, and all other
+client fields are rejected. To fetch another page, send the same question with
+the requested `page`; the server still generates and validates a plan for each
+request.
 
 A successful response contains `success`, `status`, the original `query`,
 `report.title`, column definitions, structured `rows`, `total_rows`,
@@ -36,6 +40,16 @@ A successful response contains `success`, `status`, the original `query`,
 metadata. A question that needs clarification returns HTTP 200 with
 `success: false` and `status: "clarification_required"`. Authentication failures
 return 401; authenticated but unauthorized requests return 403.
+
+Configuration failures return HTTP 503 with an `error` naming the invalid
+setting and an `errorCode` such as `llm_base_url_missing` or
+`llm_model_secret_unavailable`. Provider failures return HTTP 502 with a safe
+`errorCode`; HTTP failures also include `providerStatus`. For example,
+`llm_model_rejected` identifies a rejected model, `llm_endpoint_not_found`
+points to `AI_LLM_BASE_URL`, and `llm_api_key_rejected` identifies provider
+authentication. `llm_structured_output_unsupported` indicates the
+model/provider does not accept the required JSON Schema format. Raw provider
+error bodies and credentials are never returned.
 
 Example successful response:
 
@@ -55,7 +69,11 @@ Example successful response:
   },
   "visualization": {"type": "bar"},
   "applied_filters": [],
-  "date_range": {"start_date": "2026-12-01", "end_date_exclusive": "2026-12-27"},
+  "date_range": {
+    "start_date": "2026-12-01",
+    "end_date_exclusive": "2026-12-27",
+    "time_zone": "Asia/Manila"
+  },
   "pagination": {
     "page": 1,
     "limit": 10,
@@ -112,10 +130,12 @@ repository's table creation and query code:
 - Filters: equality and membership (`eq`, `in`); at most 8 filters, 20 values
   per membership filter, and 3 group dimensions/sort fields.
 
-Relative dates and `DATE(createdAt)` are interpreted in UTC, matching the
-existing API's date parsing. Date ranges include their start and exclude their
-end; requests through today use tomorrow as the exclusive end date, so future
-days are not queried.
+`createdAt` is stored as a BigQuery `TIMESTAMP`. Date ranges use the caller's
+validated IANA time zone: local midnight boundaries are converted to UTC for
+the timestamp filter, and the `sale_date` dimension is derived in that same
+time zone. Date ranges include their start and exclude their end; requests
+through today use tomorrow as the exclusive end date, so future local dates
+are not queried.
 
 These metrics include only rows with `status = 'completed'`. The
 `completed_item_total` metric sums the existing item-level `total` field; it is
@@ -147,6 +167,7 @@ are read by the function at runtime:
 | --- | --- |
 | `AI_LLM_API_KEY` | Provider API credential |
 | `AI_LLM_BASE_URL` | HTTPS provider API base URL ending at its API version |
+| `AI_LLM_PROVIDER` | Provider adapter; currently must be `openai_compatible` |
 | `AI_LLM_MODEL` | Structured-output capable model ID |
 | `AI_REPORTING_ENABLED` | Set to `true` to enable reporting; otherwise requests are disabled |
 
@@ -156,6 +177,7 @@ development and production project IDs. The CLI prompts for each value:
 ```powershell
 firebase functions:secrets:set AI_LLM_API_KEY --project <project-id>
 firebase functions:secrets:set AI_LLM_BASE_URL --project <project-id>
+firebase functions:secrets:set AI_LLM_PROVIDER --project <project-id>
 firebase functions:secrets:set AI_LLM_MODEL --project <project-id>
 firebase functions:secrets:set AI_REPORTING_ENABLED --project <project-id>
 ```
@@ -169,7 +191,6 @@ the project's managed environment:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AI_LLM_PROVIDER` | `openai_compatible` | Provider adapter |
 | `AI_LLM_TIMEOUT_SECONDS` | `20` | Provider request timeout |
 | `AI_MAX_REQUEST_LENGTH` | `1000` | Maximum question length |
 | `AI_MAX_RESULT_ROWS` | `100` | Maximum returned rows |
@@ -183,6 +204,12 @@ The initial adapter expects an OpenAI-compatible chat-completions endpoint with
 strict JSON Schema response-format support. The configured URL must use HTTPS
 (HTTP is permitted only for localhost testing). The normal unit suite mocks the
 provider and never makes a live LLM request.
+
+When an upstream provider request fails, the function logs the HTTP status and
+the provider's error `message`, `type`, `param`, and `code`. The API key and
+request headers are never logged, and any exact API-key string echoed in the
+provider's error message is redacted. Use these fields to distinguish model,
+schema, and account errors without exposing credentials.
 
 The concurrency and per-user rate limits are process-local to each function
 instance, not a global distributed quota. BigQuery limits are also enforced

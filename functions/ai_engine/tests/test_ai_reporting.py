@@ -1,5 +1,7 @@
 import unittest
+from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
+from unittest.mock import patch
 
 from ai_engine.config.settings import AIReportingSettings
 from ai_engine.exceptions.ai_exceptions import AccessDeniedError
@@ -49,6 +51,32 @@ def ready_plan():
 
 
 class AIReportingServiceTests(unittest.TestCase):
+    def test_uses_local_date_for_planning_and_returns_timezone(self):
+        provider = MagicMock()
+        provider.create_plan.return_value = ready_plan()
+        executor = MagicMock()
+        executor.execute.return_value = ([], 0)
+
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                utc_now = datetime(2026, 12, 27, 20, tzinfo=timezone.utc)
+                return utc_now.astimezone(tz) if tz else utc_now
+
+        with patch("ai_engine.services.ai_reporting_service.datetime", FixedDateTime):
+            response = AIReportingService(settings(), provider, executor).run(
+                user(),
+                QueryRequest("show completed sales by product", time_zone="Asia/Manila"),
+            ).to_dict()
+
+        provider.create_plan.assert_called_once_with(
+            "show completed sales by product",
+            date(2026, 12, 28),
+            "Asia/Manila",
+        )
+        self.assertEqual(executor.execute.call_args.args[-1], "Asia/Manila")
+        self.assertEqual(response["date_range"]["time_zone"], "Asia/Manila")
+
     def test_formats_empty_results_for_angular(self):
         provider = MagicMock()
         provider.create_plan.return_value = ready_plan()

@@ -7,7 +7,7 @@ from ai_engine.semantic.registry import (
 )
 
 
-def build_system_prompt(today: date) -> str:
+def build_system_prompt(today: date, time_zone: str = "Asia/Manila") -> str:
     entity = REPORTING_ENTITIES["sales_items"]
     fields = ", ".join(
         f"{field.key} ({field.label})" for field in entity.fields.values()
@@ -35,5 +35,7 @@ def build_system_prompt(today: date) -> str:
         "If the question is not answerable from these definitions, is ambiguous, "
         "or asks for an unsupported metric or entity, set status to 'clarification' "
         "and provide one concise clarification question. Never guess missing "
-        f"business semantics. Current UTC date: {today.isoformat()}."
+        "business semantics. "
+        f"Interpret dates in the {time_zone} time zone. "
+        f"Current date in that time zone: {today.isoformat()}."
     )

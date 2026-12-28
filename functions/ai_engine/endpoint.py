@@ -26,6 +26,7 @@ from auth_middleware import require_auth
 logger = logging.getLogger(__name__)
 AI_LLM_API_KEY = params.SecretParam("AI_LLM_API_KEY")
 AI_LLM_BASE_URL = params.SecretParam("AI_LLM_BASE_URL")
+AI_LLM_PROVIDER = params.SecretParam("AI_LLM_PROVIDER")
 AI_LLM_MODEL = params.SecretParam("AI_LLM_MODEL")
 AI_REPORTING_ENABLED = params.SecretParam("AI_REPORTING_ENABLED")
 _semaphore_lock = threading.Lock()
@@ -89,17 +90,40 @@ def _error_response(error: Exception, origin: str | None) -> https_fn.Response:
     if isinstance(error, ConfigurationError):
         logger.error("AI reporting configuration is incomplete: %s", error)
         return _response(
-            {"success": False, "error": "AI reporting is not configured."},
+            {
+                "success": False,
+                "error": str(error),
+                "errorCode": error.code,
+            },
             503,
             origin,
         )
     if isinstance(error, LLMProviderError):
-        logger.warning("AI reporting planner request failed.")
-        return _response(
-            {"success": False, "error": "The reporting planner is unavailable."},
-            502,
-            origin,
+        logger.warning(
+            "AI reporting planner request failed: %s",
+            json.dumps(
+                {
+                    "status": error.provider_status,
+                    "error": {
+                        "message": error.provider_error_message,
+                        "type": error.provider_error_type,
+                        "param": error.provider_error_param,
+                        "code": error.provider_error_code,
+                    },
+                    "errorCode": error.code,
+                },
+                allow_nan=False,
+                sort_keys=True,
+            ),
         )
+        payload = {
+            "success": False,
+            "error": str(error),
+            "errorCode": error.code,
+        }
+        if error.provider_status is not None:
+            payload["providerStatus"] = error.provider_status
+        return _response(payload, 502, origin)
     if isinstance(error, QueryTimeoutError):
         return _response(
             {"success": False, "error": "The reporting query timed out."},
@@ -121,6 +145,7 @@ def _error_response(error: Exception, origin: str | None) -> https_fn.Response:
     secrets=[
         AI_LLM_API_KEY,
         AI_LLM_BASE_URL,
+        AI_LLM_PROVIDER,
         AI_LLM_MODEL,
         AI_REPORTING_ENABLED,
     ],
@@ -139,15 +164,39 @@ def ai_query(req: https_fn.Request) -> https_fn.Response:
 
     try:
         try:
-            settings = get_settings(
-                enabled_secret=AI_REPORTING_ENABLED.value,
-                provider_base_url_secret=AI_LLM_BASE_URL.value,
-                model_secret=AI_LLM_MODEL.value,
-            )
+            enabled_secret = AI_REPORTING_ENABLED.value
         except ValueError as error:
             raise ConfigurationError(
-                "AI reporting runtime secrets are not configured."
+                "AI_REPORTING_ENABLED secret is unavailable.",
+                code="ai_reporting_enabled_secret_unavailable",
             ) from error
+        try:
+            provider_base_url_secret = AI_LLM_BASE_URL.value
+        except ValueError as error:
+            raise ConfigurationError(
+                "AI_LLM_BASE_URL secret is unavailable.",
+                code="llm_base_url_secret_unavailable",
+            ) from error
+        try:
+            provider_secret = AI_LLM_PROVIDER.value
+        except ValueError as error:
+            raise ConfigurationError(
+                "AI_LLM_PROVIDER secret is unavailable.",
+                code="llm_provider_secret_unavailable",
+            ) from error
+        try:
+            model_secret = AI_LLM_MODEL.value
+        except ValueError as error:
+            raise ConfigurationError(
+                "AI_LLM_MODEL secret is unavailable.",
+                code="llm_model_secret_unavailable",
+            ) from error
+        settings = get_settings(
+            enabled_secret=enabled_secret,
+            provider_secret=provider_secret,
+            provider_base_url_secret=provider_base_url_secret,
+            model_secret=model_secret,
+        )
         if not settings.enabled:
             return _response(
                 {"success": False, "error": "AI reporting is disabled."},
@@ -180,7 +229,10 @@ def ai_query(req: https_fn.Request) -> https_fn.Response:
             try:
                 api_key = AI_LLM_API_KEY.value
             except ValueError as error:
-                raise ConfigurationError("AI_LLM_API_KEY is not configured.") from error
+                raise ConfigurationError(
+                    "AI_LLM_API_KEY secret is unavailable.",
+                    code="llm_api_key_secret_unavailable",
+                ) from error
             provider = create_provider(settings, api_key)
             service = AIReportingService(settings, provider, BigQueryExecutor())
             return _response(
