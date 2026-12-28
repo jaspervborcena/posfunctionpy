@@ -291,7 +291,6 @@ class OpenAICompatibleProvider:
     def create_plan(self, question: str, today: date) -> dict[str, Any]:
         payload = {
             "model": self.model,
-            "temperature": 0,
             "messages": [
                 {"role": "system", "content": build_system_prompt(today)},
                 {"role": "user", "content": question},

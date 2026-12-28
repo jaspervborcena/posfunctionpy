@@ -51,6 +51,7 @@ class LLMProviderTests(unittest.TestCase):
         self.assertEqual(result["status"], "clarification")
         request_payload = post.call_args.kwargs["json"]
         self.assertEqual(request_payload["messages"][1]["content"], "Show a report")
+        self.assertNotIn("temperature", request_payload)
         response_format = request_payload["response_format"]
         self.assertEqual(response_format["type"], "json_schema")
         self.assertTrue(response_format["json_schema"]["strict"])
