@@ -195,6 +195,12 @@ strict JSON Schema response-format support. The configured URL must use HTTPS
 (HTTP is permitted only for localhost testing). The normal unit suite mocks the
 provider and never makes a live LLM request.
 
+When an upstream provider request fails, the function logs the HTTP status and
+the provider's error `message`, `type`, `param`, and `code`. The API key and
+request headers are never logged, and any exact API-key string echoed in the
+provider's error message is redacted. Use these fields to distinguish model,
+schema, and account errors without exposing credentials.
+
 The concurrency and per-user rate limits are process-local to each function
 instance, not a global distributed quota. BigQuery limits are also enforced
 through parameterized SQL, a maximum result size, a maximum date range, a

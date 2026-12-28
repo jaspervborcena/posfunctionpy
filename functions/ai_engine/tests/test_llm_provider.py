@@ -90,6 +90,18 @@ class LLMProviderTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.code, "llm_model_rejected")
         self.assertEqual(raised.exception.provider_status, 404)
+        self.assertEqual(
+            raised.exception.provider_error_type,
+            None,
+        )
+        self.assertEqual(
+            raised.exception.provider_error_code,
+            "model_not_found",
+        )
+        self.assertEqual(
+            raised.exception.provider_error_param,
+            "model",
+        )
         self.assertNotIn("test-model does not exist", str(raised.exception))
         self.assertNotIn("test-key", str(raised.exception))
 
@@ -191,6 +203,48 @@ class LLMProviderTests(unittest.TestCase):
             "llm_structured_output_unsupported",
         )
         self.assertEqual(raised.exception.provider_status, 400)
+        self.assertEqual(
+            raised.exception.provider_error_type,
+            None,
+        )
+        self.assertEqual(
+            raised.exception.provider_error_param,
+            "response_format",
+        )
+        self.assertEqual(
+            raised.exception.provider_error_code,
+            "unsupported_parameter",
+        )
+        self.assertNotIn("Sensitive provider response", str(raised.exception))
+
+    def test_redacts_api_key_from_provider_error_diagnostics(self):
+        response = MagicMock()
+        response.status_code = 400
+        response.json.return_value = {
+            "error": {
+                "type": "invalid_request_error",
+                "message": "Invalid request for key test-key.",
+                "param": "response_format",
+                "code": "bad_request",
+            }
+        }
+        response.raise_for_status.side_effect = requests.HTTPError(response=response)
+
+        with (
+            patch("ai_engine.llm.provider.requests.post", return_value=response),
+            self.assertRaises(LLMProviderError) as raised,
+        ):
+            self.provider.create_plan("Show a report", date(2026, 2, 12))
+
+        self.assertEqual(
+            raised.exception.provider_error_type,
+            "invalid_request_error",
+        )
+        self.assertEqual(
+            raised.exception.provider_error_message,
+            "Invalid request for key [REDACTED].",
+        )
+        self.assertNotIn("test-key", raised.exception.provider_error_message or "")
         self.assertNotIn("Sensitive provider response", str(raised.exception))
 
 

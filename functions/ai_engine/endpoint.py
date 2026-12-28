@@ -100,9 +100,21 @@ def _error_response(error: Exception, origin: str | None) -> https_fn.Response:
         )
     if isinstance(error, LLMProviderError):
         logger.warning(
-            "AI reporting planner request failed: code=%s provider_status=%s",
-            error.code,
-            error.provider_status,
+            "AI reporting planner request failed: %s",
+            json.dumps(
+                {
+                    "status": error.provider_status,
+                    "error": {
+                        "message": error.provider_error_message,
+                        "type": error.provider_error_type,
+                        "param": error.provider_error_param,
+                        "code": error.provider_error_code,
+                    },
+                    "errorCode": error.code,
+                },
+                allow_nan=False,
+                sort_keys=True,
+            ),
         )
         payload = {
             "success": False,

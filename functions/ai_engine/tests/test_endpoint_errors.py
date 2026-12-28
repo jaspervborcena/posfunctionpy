@@ -30,6 +30,10 @@ class EndpointErrorTests(unittest.TestCase):
                 "The LLM provider rejected AI_LLM_MODEL.",
                 code="llm_model_rejected",
                 provider_status=404,
+                provider_error_type="invalid_request_error",
+                provider_error_param="model",
+                provider_error_code="model_not_found",
+                provider_error_message="The requested model is unavailable.",
             ),
             None,
         )
@@ -39,6 +43,29 @@ class EndpointErrorTests(unittest.TestCase):
         self.assertEqual(payload["errorCode"], "llm_model_rejected")
         self.assertEqual(payload["providerStatus"], 404)
         self.assertEqual(payload["error"], "The LLM provider rejected AI_LLM_MODEL.")
+
+    def test_logs_provider_error_details_without_exposing_them_to_client(self):
+        error = LLMProviderError(
+            "The LLM provider rejected the request.",
+            code="llm_provider_bad_request",
+            provider_status=400,
+            provider_error_type="invalid_request_error",
+            provider_error_param="response_format",
+            provider_error_code="bad_request",
+            provider_error_message="Schema property is not supported.",
+        )
+
+        with self.assertLogs("ai_engine.endpoint", level="WARNING") as logs:
+            response = _error_response(error, None)
+
+        payload = json.loads(response.get_data(as_text=True))
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn("provider_error_message", payload)
+        self.assertIn('"message": "Schema property is not supported."', logs.output[0])
+        self.assertIn('"type": "invalid_request_error"', logs.output[0])
+        self.assertIn('"param": "response_format"', logs.output[0])
+        self.assertIn('"code": "bad_request"', logs.output[0])
+        self.assertIn('"status": 400', logs.output[0])
 
 
 if __name__ == "__main__":

@@ -36,10 +36,18 @@ class LLMProviderError(AIReportingError):
         *,
         code: str = "llm_provider_error",
         provider_status: int | None = None,
+        provider_error_type: str | None = None,
+        provider_error_param: str | None = None,
+        provider_error_code: str | None = None,
+        provider_error_message: str | None = None,
     ):
         super().__init__(message)
         self.code = code
         self.provider_status = provider_status
+        self.provider_error_type = provider_error_type
+        self.provider_error_param = provider_error_param
+        self.provider_error_code = provider_error_code
+        self.provider_error_message = provider_error_message
 
 
 class QueryExecutionError(AIReportingError):
