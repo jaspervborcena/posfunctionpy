@@ -127,6 +127,11 @@ repository's table creation and query code:
   cashier ID/name, and store ID; the date range is a separate required filter.
 - Metrics: `quantity_sold`, `completed_item_total`, and
   `completed_invoice_count`.
+- For all-status audits, group by `status` and use
+  `all_status_order_count`, `all_status_recorded_quantity`, and
+  `all_status_recorded_item_total`. These use every status; recorded amounts
+  are not completed sales or net revenue. The existing completed-sales metrics
+  remain completed-only.
 - Filters: equality and membership (`eq`, `in`); at most 8 filters, 20 values
   per membership filter, and 3 group dimensions/sort fields.
 

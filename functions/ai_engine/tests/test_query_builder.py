@@ -55,6 +55,44 @@ class QueryBuilderTests(unittest.TestCase):
         )
         self.assertIn("LIMIT @result_limit OFFSET @result_offset", built.sql)
 
+    def test_builds_all_status_summary_with_bound_status_filter(self):
+        status_plan = QueryPlan(
+            **{
+                **plan().__dict__,
+                "metrics": (
+                    "all_status_order_count",
+                    "all_status_recorded_quantity",
+                    "all_status_recorded_item_total",
+                ),
+                "dimensions": ("status",),
+                "filters": (FilterSpec("status", "eq", "pending"),),
+                "sort": (SortSpec("all_status_order_count", "desc"),),
+            }
+        )
+        with patch(
+            "config.get_bigquery_table_name",
+            return_value="jasperpos-dev.tovrika_pos_dev.ordersSellingTracking",
+        ):
+            built = build_query(status_plan, StoreScope(all_companies=True), "Asia/Manila")
+
+        self.assertIn("status AS `status`", built.sql)
+        self.assertIn(
+            "COUNT(DISTINCT invoiceNumber) AS `all_status_order_count`",
+            built.sql,
+        )
+        self.assertIn(
+            "SUM(COALESCE(quantity, 0))",
+            built.sql,
+        )
+        self.assertIn("SUM(COALESCE(total, 0))", built.sql)
+        self.assertNotIn("status = 'completed'", built.sql)
+        self.assertEqual(
+            {parameter.name: parameter.value for parameter in built.parameters}[
+                "filter_0"
+            ],
+            "pending",
+        )
+
     def test_uses_local_dates_for_sale_date_and_utc_timestamp_bounds(self):
         local_date_plan = QueryPlan(
             **{

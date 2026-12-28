@@ -55,6 +55,12 @@ class LLMProviderTests(unittest.TestCase):
         response_format = request_payload["response_format"]
         self.assertEqual(response_format["type"], "json_schema")
         self.assertTrue(response_format["json_schema"]["strict"])
+        plan_schema = response_format["json_schema"]["schema"]["properties"]
+        self.assertIn("status", plan_schema["dimensions"]["items"]["enum"])
+        self.assertIn(
+            "all_status_order_count",
+            plan_schema["metrics"]["items"]["enum"],
+        )
         self.assertEqual(
             post.call_args.kwargs["headers"]["Authorization"],
             "Bearer test-key",
