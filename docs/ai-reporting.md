@@ -131,7 +131,8 @@ repository's table creation and query code:
   `all_status_order_count`, `all_status_recorded_quantity`, and
   `all_status_recorded_item_total`. These use every status; recorded amounts
   are not completed sales or net revenue. The existing completed-sales metrics
-  remain completed-only.
+  remain completed-only. Explicit requests for all, any, or every status are
+  normalized to this summary and do not apply a status filter.
 - Filters: equality and membership (`eq`, `in`); at most 8 filters, 20 values
   per membership filter, and 3 group dimensions/sort fields.
 
