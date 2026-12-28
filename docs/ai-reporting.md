@@ -132,7 +132,9 @@ repository's table creation and query code:
   `all_status_recorded_item_total`. These use every status; recorded amounts
   are not completed sales or net revenue. The existing completed-sales metrics
   remain completed-only. Explicit requests for all, any, or every status are
-  normalized to this summary and do not apply a status filter.
+  normalized to this summary and do not apply a status filter. Requests phrased
+  as "not only completed" are treated the same way. Explicit month/year and
+  inclusive month-day ranges use deterministic date boundaries.
 - Filters: equality and membership (`eq`, `in`); at most 8 filters, 20 values
   per membership filter, and 3 group dimensions/sort fields.
 

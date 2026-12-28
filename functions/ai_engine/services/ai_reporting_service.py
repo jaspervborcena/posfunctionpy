@@ -1,12 +1,12 @@
 import re
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ai_engine.config.settings import AIReportingSettings
 from ai_engine.exceptions.ai_exceptions import InvalidPlanError
 from ai_engine.llm.provider import QueryPlanProvider
-from ai_engine.models.query_plan import SortSpec, StoreScope
+from ai_engine.models.query_plan import DateRange, SortSpec, StoreScope
 from ai_engine.models.query_request import QueryRequest
 from ai_engine.models.query_response import QueryResponse
 from ai_engine.security.permissions import resolve_store_scope
@@ -22,7 +22,45 @@ _ALL_STATUS_METRICS = (
 )
 _ALL_STATUS_INTENT = re.compile(
     r"\b(?:all|any|every)\s+(?:order\s+)?statuses?\b"
-    r"|\ball\s+orders?\s+(?:grouped\s+)?by\s+status\b",
+    r"|\ball\s+orders?\s+(?:grouped\s+)?by\s+status\b"
+    r"|\bnot\s+(?:only|just)\s+(?:the\s+)?completed\b"
+    r"|\bnot\s+(?:completed|complete)\s+only\b",
+    re.IGNORECASE,
+)
+_MONTHS = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
+_MONTH_NAMES_PATTERN = "|".join(
+    sorted(_MONTHS, key=len, reverse=True)
+)
+_MONTH_TOKEN = re.compile(rf"\b(?:{_MONTH_NAMES_PATTERN})\b", re.IGNORECASE)
+_MONTH_DATE_RANGE = re.compile(
+    rf"\b(?P<month>{_MONTH_NAMES_PATTERN})\.?"
+    r"(?:\s+(?P<start_day>\d{1,2})\s*(?:-|[\u2013\u2014]|\bto\b)"
+    r"\s*(?P<end_day>\d{1,2}))?,?\s+(?P<year>\d{4})\b",
     re.IGNORECASE,
 )
 
@@ -32,6 +70,32 @@ def _requests_all_status_summary(message: str) -> bool:
     if re.search(r"\b(?:except|excluding)\b", normalized):
         return False
     return _ALL_STATUS_INTENT.search(normalized) is not None
+
+
+def _requested_month_range(message: str) -> DateRange | None:
+    if len(_MONTH_TOKEN.findall(message)) != 1:
+        return None
+    match = _MONTH_DATE_RANGE.search(message)
+    if match is None:
+        return None
+    month = _MONTHS[match.group("month").casefold()]
+    year = int(match.group("year"))
+    try:
+        if match.group("start_day") and match.group("end_day"):
+            start_date = date(year, month, int(match.group("start_day")))
+            inclusive_end = date(year, month, int(match.group("end_day")))
+            if inclusive_end < start_date:
+                return None
+            end_date = inclusive_end + timedelta(days=1)
+        else:
+            start_date = date(year, month, 1)
+            if month == 12:
+                end_date = date(year + 1, 1, 1)
+            else:
+                end_date = date(year, month + 1, 1)
+    except ValueError:
+        return None
+    return DateRange(start_date=start_date, end_date=end_date)
 
 
 class AIReportingService:
@@ -60,6 +124,19 @@ class AIReportingService:
             today,
             request.time_zone,
         )
+        requested_month = _requested_month_range(request.message)
+        if (
+            requested_month is not None
+            and isinstance(raw_plan, dict)
+            and raw_plan.get("status") == "ready"
+        ):
+            raw_plan = {
+                **raw_plan,
+                "date_range": {
+                    "start_date": requested_month.start_date.isoformat(),
+                    "end_date": requested_month.end_date.isoformat(),
+                },
+            }
         planner_result = validate_planner_output(
             raw_plan,
             QueryLimits(

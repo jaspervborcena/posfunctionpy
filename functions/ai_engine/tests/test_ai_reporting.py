@@ -110,7 +110,7 @@ class AIReportingServiceTests(unittest.TestCase):
         AIReportingService(settings(), provider, executor).run(
             user(),
             QueryRequest(
-                "For September 1-30, 2026, show all orders grouped by status. "
+                "For September 1\u201330, 2026, show all orders grouped by status. "
                 "Include every status, not only completed."
             ),
         )
@@ -125,13 +125,47 @@ class AIReportingServiceTests(unittest.TestCase):
             ),
         )
         self.assertEqual(plan.dimensions, ("status",))
-        self.assertEqual(plan.date_range.start_date, date(2026, 1, 1))
-        self.assertEqual(plan.date_range.end_date, date(2026, 2, 1))
+        self.assertEqual(plan.date_range.start_date, date(2026, 9, 1))
+        self.assertEqual(plan.date_range.end_date, date(2026, 10, 1))
         self.assertEqual(
             [(filter_spec.field, filter_spec.value) for filter_spec in plan.filters],
             [("cashier_id", "cashier-1")],
         )
         self.assertEqual(plan.sort[0].field, "all_status_order_count")
+
+    def test_not_only_completed_request_uses_explicit_month_and_all_statuses(self):
+        provider = MagicMock()
+        provider.create_plan.return_value = {
+            **ready_plan(),
+            "filters": [
+                {"field": "status", "operator": "eq", "value": "completed"},
+            ],
+        }
+        executor = MagicMock()
+        executor.execute.return_value = ([], 0)
+
+        response = AIReportingService(settings(), provider, executor).run(
+            user(),
+            QueryRequest(
+                "I want to see orders in September 2026, not only completed."
+            ),
+        ).to_dict()
+
+        plan = executor.execute.call_args.args[0]
+        self.assertEqual(plan.dimensions, ("status",))
+        self.assertEqual(
+            plan.metrics,
+            (
+                "all_status_order_count",
+                "all_status_recorded_quantity",
+                "all_status_recorded_item_total",
+            ),
+        )
+        self.assertEqual(plan.date_range.start_date, date(2026, 9, 1))
+        self.assertEqual(plan.date_range.end_date, date(2026, 10, 1))
+        self.assertEqual(plan.filters, ())
+        self.assertEqual(response["date_range"]["start_date"], "2026-09-01")
+        self.assertEqual(response["date_range"]["end_date_exclusive"], "2026-10-01")
 
     def test_all_status_request_with_exclusion_keeps_planner_plan(self):
         provider = MagicMock()
